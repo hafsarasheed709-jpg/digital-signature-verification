@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Digital Signature Verification Lab</title>
+<style>
+:root{--b:#1d4ed8;--bd:#bfdbfe;--mu:#64748b;--ok:#15803d;--no:#b91c1c}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,Segoe UI,Arial,sans-serif;color:#0f172a;background:#f4f8ff}
+header{background:var(--b);color:#fff;padding:16px 20px}header h1{margin:0;font-size:21px}header p{margin:4px 0 0;font-size:13.5px;opacity:.92}
+.bar{display:flex;gap:16px;flex-wrap:wrap;align-items:center;padding:9px 20px;background:#fff;border-bottom:1px solid var(--bd);font-size:14px}
+nav{display:flex;gap:6px;padding:10px 20px 0;flex-wrap:wrap;max-width:1040px;margin:auto}
+nav button{border:1px solid var(--bd);background:#fff;color:var(--b);padding:8px 16px;border-radius:8px;cursor:pointer;font-weight:600}
+nav button.on{background:var(--b);color:#fff}
+main{max-width:1040px;margin:auto;padding:4px 20px 40px}
+section{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:14px 16px;margin:14px 0}
+h2{margin:0 0 6px;font-size:17px;color:var(--b)}.ur{color:var(--mu);font-size:13px;margin:0 0 10px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+label{display:block;font-size:12.5px;color:var(--mu);margin-bottom:2px}
+input[type=text]{width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:7px;font:13px ui-monospace,Consolas,monospace}
+button.a{background:var(--b);color:#fff;border:0;padding:7px 13px;border-radius:7px;cursor:pointer;font-size:13px;margin:8px 6px 0 0}
+button.a.l{background:#fff;color:var(--b);border:1px solid var(--b)}
+.row{display:grid;grid-template-columns:130px 1fr;gap:4px 12px;padding:7px 0;border-top:1px dashed var(--bd);font-size:13.5px;margin-top:2px}
+code{font:12.5px ui-monospace,Consolas,monospace;word-break:break-all}code.n{color:var(--mu)}.res{color:var(--b);word-break:break-all}
+.kb{background:#eff6ff;border-radius:8px;padding:8px 12px;margin-top:8px;font-size:13px;word-break:break-all}
+.v{margin-top:10px;padding:10px;border-radius:8px;font-weight:700;text-align:center;font-size:16px}
+.v.ok{background:#dcfce7;color:var(--ok)}.v.no{background:#fee2e2;color:var(--no)}.err{color:var(--no);font-size:13.5px;margin-top:6px}
+summary{cursor:pointer;color:var(--b);font-weight:600}details p{margin:6px 0;font-size:13.5px}
+</style></head><body>
+<header><h1>Digital Signature Verification Lab</h1>
+<p>Based on Chapter 10 (Paar &amp; Pelzl, <i>Understanding Cryptography</i>): RSA, Elgamal, DSA, ECDSA. Bob signs with his <b>private</b> key, Alice verifies with Bob's <b>public</b> key. Every number is calculated live, so you can see the maths behind it.</p></header>
+<div class="bar"><span>Numbers:
+<select id="pre"><option value="book">Book examples (tiny, easy to check by hand)</option><option value="demo">Demo (large, realistic)</option></select></span>
+<label style="margin:0"><input type="checkbox" id="full"> show full long numbers</label></div>
+<nav id="tabs"><button data-t="rsa">RSA</button><button data-t="eg">Elgamal</button><button data-t="dsa">DSA</button><button data-t="ec">ECDSA</button><button data-t="atk">Attacks</button></nav>
+<main id="main"></main>
+<script>
+/*ENGINE*/
+const B=BigInt,mod=(a,m)=>((a%m)+m)%m;let FULL=false;
+const pw=(b,e,m)=>{let r=1n;b=mod(b,m);while(e>0n){if(e&1n)r=r*b%m;b=b*b%m;e>>=1n}return mod(r,m)};
+const egcd=(a,b)=>b===0n?[a,1n,0n]:(([g,x,y])=>[g,y,x-(a/b)*y])(egcd(b,a%b));
+const inv=(a,m)=>{const[g,x]=egcd(mod(a,m),m);if(g!==1n)throw Error('No inverse: gcd('+a+', '+m+') is not 1');return mod(x,m)};
+const solve=(a,b,m)=>{const g=egcd(mod(a,m),m)[0];if(mod(b,m)%g!==0n)return[];const m2=m/g,x0=mod((mod(b,m)/g)*inv(a/g,m2),m2),o=[];for(let t=0n;t<g&&t<2000n;t++)o.push(x0+t*m2);return o};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f=n=>{const s=n.toString();if(FULL||s.length<=26)return s;const h=n.toString(16);return`<span title="${s}">0x${h.slice(0,8)}…${h.slice(-6)}</span>`};
+const pt=P=>P?`(${f(P[0])}, ${f(P[1])})`:'∞';
+const ecAdd=(P1,P2,c)=>{if(!P1)return P2;if(!P2)return P1;const[x1,y1]=P1,[x2,y2]=P2;let l;
+ if(x1===x2){if(mod(y1+y2,c.p)===0n)return null;l=mod((3n*x1*x1+c.a)*inv(2n*y1,c.p),c.p)}else l=mod((y2-y1)*inv(x2-x1,c.p),c.p);
+ const x3=mod(l*l-x1-x2,c.p);return[x3,mod(l*(x1-x3)-y1,c.p)]};
+const ecMul=(k,P1,c)=>{let R=null,Q=P1;while(k>0n){if(k&1n)R=ecAdd(R,Q,c);Q=ecAdd(Q,Q,c);k>>=1n}return R};
+async function toM(t,Mod){const x=t.trim();if(/^\d+$/.test(x))return{m:mod(B(x),Mod),num:1};
+ const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));const hx=[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('');return{m:mod(B('0x'+hx),Mod),hx}}
+const mrow=(msg,o,Mn)=>['m',o.num?'m = x mod '+Mn:'m = SHA-256(x) mod '+Mn,o.num?`"${esc(msg)}" is a number, used directly (as in the book)`:`SHA-256("${esc(msg)}") = ${o.hx.slice(0,16)}…`,f(o.m)];
+const bad=(a)=>({ok:false,st:[['check',a,'out of the allowed range','✘']]});
+const S={
+rsa:{G:['s'],Mn:'n',M:v=>v.p*v.q,F:[['p','p (prime)'],['q','q (prime)'],['e','e (public exponent)']],
+ ur:'RSA: signature = message ki power private key d par. Verify = signature ki power public e.',
+ pf:'<p>s<sup>e</sup> = (m<sup>d</sup>)<sup>e</sup> = m<sup>de</sup> ≡ m (mod n), because d·e ≡ 1 mod φ(n) (§10.2.1). So x′ equals m only if the signature and message belong together.</p>',
+ keys(v){const n=v.p*v.q,phi=(v.p-1n)*(v.q-1n);if(egcd(v.e,phi)[0]!==1n)throw Error('e must be coprime with φ(n)');const d=inv(v.e,phi);
+  return{pub:{n,e:v.e},st:[['n','n = p·q',`${f(v.p)} · ${f(v.q)}`,f(n)],['φ(n)','φ(n) = (p−1)(q−1)',`(${f(v.p-1n)})·(${f(v.q-1n)})`,f(phi)],['d','d ≡ e⁻¹ mod φ(n)',`${f(v.e)}⁻¹ mod ${f(phi)}`,f(d)]],d,pubTxt:`(n, e) = (${f(n)}, ${f(v.e)})`,privTxt:'d = '+f(d)}},
+ sign(v,K,m){const s=pw(m,K.d,K.pub.n);return{sig:{s},st:[['s','s ≡ m^d mod n',`${f(m)}^${f(K.d)} mod ${f(K.pub.n)}`,f(s)]]}},
+ wrong:(v,K)=>({n:K.pub.n,e:K.pub.e+2n}),
+ ver(v,pub,m,g){const x=pw(g.s,pub.e,pub.n),ok=x===m;return{ok,st:[["x′",'x′ ≡ s^e mod n',`${f(g.s)}^${f(pub.e)} mod ${f(pub.n)}`,f(x)],['compare','x′ ≡ m ?',`${f(x)} vs ${f(m)}`,ok?'equal ✔':'different ✘']]}}},
+eg:{G:['r','s'],Mn:'p−1',M:v=>v.p-1n,F:[['p','p (prime)'],['a','α (primitive element)'],['d','d (private key)'],['k','kE (ephemeral key)']],
+ ur:'Elgamal: do numbers (r, s). kE har baar naya random hona chahiye, warna private key leak ho jati hai (Attacks tab).',
+ pf:'<p>β<sup>r</sup>·r<sup>s</sup> = α<sup>d·r</sup>·α<sup>kE·s</sup> = α<sup>d·r + kE·s</sup>. Since s = (x − d·r)·kE⁻¹ mod (p−1), the exponent equals x, so the result is α<sup>x</sup> (§10.3.1, Fermat).</p>',
+ keys(v){const B_=pw(v.a,v.d,v.p);return{pub:{B:B_},st:[['β','β ≡ α^d mod p',`${f(v.a)}^${f(v.d)} mod ${f(v.p)}`,f(B_)]],pubTxt:`(p, α, β) = (${f(v.p)}, ${f(v.a)}, ${f(B_)})`,privTxt:'d = '+f(v.d)}},
+ sign(v,K,m){if(egcd(v.k,v.p-1n)[0]!==1n)throw Error('kE must satisfy gcd(kE, p−1) = 1');const r=pw(v.a,v.k,v.p),ki=inv(v.k,v.p-1n),s=mod((m-v.d*r)*ki,v.p-1n);
+  return{sig:{r,s},st:[['r','r ≡ α^kE mod p',`${f(v.a)}^${f(v.k)} mod ${f(v.p)}`,f(r)],['kE⁻¹','kE⁻¹ mod (p−1)',`${f(v.k)}⁻¹ mod ${f(v.p-1n)}`,f(ki)],['s','s ≡ (x − d·r)·kE⁻¹ mod (p−1)',`(${f(m)} − ${f(v.d)}·${f(r)})·${f(ki)} mod ${f(v.p-1n)}`,f(s)]]}},
+ wrong:(v,K)=>({B:pw(v.a,v.d+1n,v.p)}),
+ ver(v,pub,m,g){const t=mod(pw(pub.B,g.r,v.p)*pw(g.r,g.s,v.p),v.p),l=pw(v.a,m,v.p),ok=t===l;return{ok,st:[['t','t ≡ β^r · r^s mod p',`${f(pub.B)}^${f(g.r)} · ${f(g.r)}^${f(g.s)} mod ${f(v.p)}`,f(t)],['α^x','α^x mod p',`${f(v.a)}^${f(m)} mod ${f(v.p)}`,f(l)],['compare','t ≡ α^x ?',`${f(t)} vs ${f(l)}`,ok?'equal ✔':'different ✘']]}}},
+dsa:{G:['r','s'],Mn:'q',M:v=>v.q,F:[['p','p (large prime)'],['q','q (prime divisor of p−1)'],['a','α (order q)'],['d','d (private key)'],['k','kE (ephemeral key)']],
+ ur:'DSA: Elgamal jaisa hai lekin chhote subgroup q mein, is liye signature chhota hota hai.',
+ pf:'<p>k<sub>E</sub> ≡ s⁻¹·h + d·s⁻¹·r = u1 + d·u2 (mod q). Raising α: α<sup>kE</sup> = α<sup>u1</sup>·β<sup>u2</sup> (mod p). Reducing mod q gives r = v (§10.4.1).</p>',
+ keys(v){if((v.p-1n)%v.q!==0n||pw(v.a,v.q,v.p)!==1n||v.a===1n)throw Error('Need q | p−1 and α^q ≡ 1 mod p (α ≠ 1)');if(v.d<=0n||v.d>=v.q)throw Error('d must satisfy 0 < d < q');const b=pw(v.a,v.d,v.p);
+  return{pub:{B:b},st:[['check','q divides p−1, α^q ≡ 1 mod p',`(p−1)/q = ${f((v.p-1n)/v.q)}`,'✔'],['β','β ≡ α^d mod p',`${f(v.a)}^${f(v.d)} mod ${f(v.p)}`,f(b)]],pubTxt:`(p, q, α, β) = (${f(v.p)}, ${f(v.q)}, ${f(v.a)}, ${f(b)})`,privTxt:'d = '+f(v.d)}},
+ sign(v,K,m){const big=pw(v.a,v.k,v.p),r=big%v.q,ki=inv(v.k,v.q),s=mod((m+v.d*r)*ki,v.q);if(r===0n||s===0n)throw Error('r or s is 0, choose another kE');
+  return{sig:{r,s},st:[['r','r ≡ (α^kE mod p) mod q',`(${f(v.a)}^${f(v.k)} mod ${f(v.p)}) mod ${f(v.q)} = ${f(big)} mod ${f(v.q)}`,f(r)],['kE⁻¹','kE⁻¹ mod q',`${f(v.k)}⁻¹ mod ${f(v.q)}`,f(ki)],['s','s ≡ (h + d·r)·kE⁻¹ mod q',`(${f(m)} + ${f(v.d)}·${f(r)})·${f(ki)} mod ${f(v.q)}`,f(s)]]}},
+ wrong:(v,K)=>({B:pw(v.a,v.d+1n,v.p)}),
+ ver(v,pub,m,g){if(g.r<=0n||g.r>=v.q||g.s<=0n||g.s>=v.q)return bad('0 < r, s < q');const w=inv(g.s,v.q),u1=w*m%v.q,u2=w*g.r%v.q,big=mod(pw(v.a,u1,v.p)*pw(pub.B,u2,v.p),v.p),vv=big%v.q,ok=vv===g.r;
+  return{ok,st:[['w','w ≡ s⁻¹ mod q',`${f(g.s)}⁻¹ mod ${f(v.q)}`,f(w)],['u1','u1 ≡ w·h mod q',`${f(w)}·${f(m)} mod ${f(v.q)}`,f(u1)],['u2','u2 ≡ w·r mod q',`${f(w)}·${f(g.r)} mod ${f(v.q)}`,f(u2)],['v','v ≡ (α^u1·β^u2 mod p) mod q',`(${f(v.a)}^${f(u1)}·${f(pub.B)}^${f(u2)} mod ${f(v.p)}) mod ${f(v.q)}`,f(vv)],['compare','v ≡ r ?',`${f(vv)} vs ${f(g.r)}`,ok?'equal ✔':'different ✘']]}}},
+ec:{G:['r','s'],Mn:'q',M:v=>v.q,F:[['d','d (private key)'],['k','kE (ephemeral key)']],
+ ur:'ECDSA: DSA ki tarah, bas numbers ki jagah elliptic curve ke points (scalar multiplication) use hote hain. Chhoti key, chhota signature.',
+ pf:'<p>kE = u1 + d·u2 (mod q) ⇒ kE·A = u1·A + u2·B. So the point P = u1·A + u2·B equals R = kE·A and x<sub>P</sub> = r (§10.5.1).</p>',
+ keys(v){const A=[v.gx,v.gy],b=ecMul(v.d,A,v);return{pub:{B:b},st:[['curve','y² = x³ + a·x + b mod p',`a = ${f(v.a)}, b = ${f(v.b)}, p = ${f(v.p)}`],['A, q','generator A of prime order q',`A = ${pt(A)}, q = ${f(v.q)}`],['B','B = d·A',`${f(v.d)} · ${pt(A)}`,pt(b)]],pubTxt:`B = ${pt(b)} (plus curve, A, q)`,privTxt:'d = '+f(v.d)}},
+ sign(v,K,m){const A=[v.gx,v.gy],R=ecMul(v.k,A,v);if(!R)throw Error('choose another kE');const r=mod(R[0],v.q),ki=inv(v.k,v.q),s=mod((m+v.d*r)*ki,v.q);
+  return{sig:{r,s},st:[['R','R = kE·A',`${f(v.k)} · ${pt(A)}`,pt(R)],['r','r = x_R mod q',`x_R = ${f(R[0])}`,f(r)],['kE⁻¹','kE⁻¹ mod q',`${f(v.k)}⁻¹ mod ${f(v.q)}`,f(ki)],['s','s ≡ (h + d·r)·kE⁻¹ mod q',`(${f(m)} + ${f(v.d)}·${f(r)})·${f(ki)} mod ${f(v.q)}`,f(s)]]}},
+ wrong:(v,K)=>({B:ecMul(v.d+1n,[v.gx,v.gy],v)}),
+ ver(v,pub,m,g){if(g.r<=0n||g.r>=v.q||g.s<=0n||g.s>=v.q)return bad('0 < r, s < q');const A=[v.gx,v.gy],w=inv(g.s,v.q),u1=w*m%v.q,u2=w*g.r%v.q,P1=ecMul(u1,A,v),P2=ecMul(u2,pub.B,v),P=ecAdd(P1,P2,v);
+  if(!P)return bad('P is not the point at infinity');const ok=mod(P[0],v.q)===g.r;
+  return{ok,st:[['w','w ≡ s⁻¹ mod q',`${f(g.s)}⁻¹ mod ${f(v.q)}`,f(w)],['u1, u2','u1 ≡ w·h, u2 ≡ w·r (mod q)',`w·h = ${f(w)}·${f(m)}, w·r = ${f(w)}·${f(g.r)}`,`u1 = ${f(u1)}, u2 = ${f(u2)}`],['P','P = u1·A + u2·B',`${f(u1)}·A + ${f(u2)}·B`,pt(P)],['compare','x_P mod q ≡ r ?',`${f(mod(P[0],v.q))} vs ${f(g.r)}`,ok?'equal ✔':'different ✘']]}}}};
+const SECP={p:(1n<<256n)-(1n<<32n)-977n,a:0n,b:7n,gx:0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798n,gy:0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8n,q:0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n};
+const T='Pay Bob 500 rupees';
+const PD={rsa:{book:{p:3,q:11,e:3,msg:'4'},demo:{p:655136624683,q:610085427121,e:65537,msg:T}},
+ eg:{book:{p:29,a:2,d:12,k:5,msg:'26'},demo:{p:'11881870593822888767',a:5,d:'123456789123456789',k:'987654321987654321',msg:T}},
+ dsa:{book:{p:59,q:29,a:3,d:7,k:10,msg:'26'},demo:{p:'9977806439773077293',q:1495071203,a:'6243567329845627025',d:123456789,k:987654321,msg:T}},
+ ec:{book:{d:7,k:10,msg:'26'},demo:{d:'123456789123456789123456789',k:'987654321987654321987654321',msg:T}}};
+const CUR={book:{p:17n,a:2n,b:2n,gx:5n,gy:1n,q:19n},demo:SECP};
+let PRE='book',V={},SC='rsa',K,cv,cur={};
+const vals=sc=>{const v={};S[sc].F.forEach(([i])=>v[i]=B(V[sc][i].trim()));return sc==='ec'?{...v,...CUR[PRE]}:v};
+const loadPre=()=>{V={};for(const sc in PD){V[sc]={};for(const k in PD[sc][PRE])V[sc][k]=String(PD[sc][PRE][k])}};
+/*END*/
+const $=s=>document.querySelector(s),main=$('#main');
+const steps=st=>st.map(([a,b,c,d])=>`<div class=row><b>${a}</b><div><code>${b}</code><br><code class=n>${c}</code>${d?` <b class=res>⇒ ${d}</b>`:''}</div></div>`).join('');
+function show(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));t==='atk'?atkUI():schemeUI(t)}
+function schemeUI(sc){SC=sc;const s=S[sc];K=null;
+main.innerHTML=`<section><h2>① Key generation (Bob)</h2><p class=ur>${s.ur}</p><div class=g>${s.F.map(([i,l])=>`<div><label>${l}</label><input type=text class=f data-i=${i} value="${V[sc][i]}"></div>`).join('')}</div><div id=ko></div></section>
+<section><h2>② Signing (Bob)</h2><label>Message x: text is hashed with SHA-256, a plain number is used directly (like the book examples)</label><input type=text id=msg value="${esc(V[sc].msg)}"><div id=so></div></section>
+<section><h2>③ Verification (Alice)</h2><p class=ur>Neeche message ya signature badal kar tampering test karo. Verify live update hota hai aur har step ka hisaab dikhta hai.</p>
+<div class=g><div style="grid-column:1/-1"><label>Received message</label><input type=text id=rm></div>${s.G.map(g=>`<div><label>Received signature ${g}</label><input type=text id=sg_${g}></div>`).join('')}</div>
+<button class=a id=tm>Change message</button><button class=a id=ts>Change signature</button><button class="a l" id=rs>Reset (honest case)</button>
+<label style="display:inline;margin-left:8px"><input type=checkbox id=wk> verify with a wrong public key (not Bob's)</label><div id=vo></div></section>
+<section><details><summary>Why does verification work? (proof)</summary>${s.pf}</details></section>`;
+document.querySelectorAll('.f').forEach(e=>e.oninput=()=>{V[sc][e.dataset.i]=e.value;recompute()});
+$('#msg').oninput=e=>{V[sc].msg=e.target.value;recompute()};
+['rm',...s.G.map(g=>'sg_'+g)].forEach(i=>$('#'+i).oninput=runVerify);$('#wk').onchange=runVerify;$('#rs').onclick=recompute;
+$('#tm').onclick=()=>{const r=$('#rm');r.value=/^\d+$/.test(r.value.trim())?(B(r.value.trim())+1n).toString():r.value+'!';runVerify()};
+$('#ts').onclick=()=>{const e=$('#sg_'+s.G[s.G.length-1]);e.value=(B(e.value||0)+1n).toString();runVerify()};
+recompute()}
+async function recompute(){const s=S[SC],ko=$('#ko'),so=$('#so'),vo=$('#vo');$('#wk').checked=false;let v;
+try{v=vals(SC);cv=v;K=s.keys(v);ko.innerHTML=steps(K.st)+`<div class=kb>Public key (sent to Alice): ${K.pubTxt}<br>Private key (secret): ${K.privTxt}</div>`}catch(e){ko.innerHTML=`<div class=err>${esc(e.message)}</div>`;so.innerHTML=vo.innerHTML='';K=null;return}
+try{const msg=V[SC].msg,o=await toM(msg,s.M(v)),sg=s.sign(v,K,o.m);cur={msg,sig:sg.sig};
+so.innerHTML=steps([mrow(msg,o,s.Mn),...sg.st])+`<div class=kb>Bob sends: message + signature (${s.G.map(g=>g+' = '+f(sg.sig[g])).join(', ')})</div>`;
+$('#rm').value=msg;s.G.forEach(g=>$('#sg_'+g).value=sg.sig[g].toString())}catch(e){so.innerHTML=`<div class=err>${esc(e.message)}</div>`;vo.innerHTML='';cur={};return}
+runVerify()}
+async function runVerify(){const s=S[SC],vo=$('#vo');if(!K||!cur.sig)return;
+try{const v=cv,msg=$('#rm').value,o=await toM(msg,s.M(v)),g={};s.G.forEach(k=>g[k]=B($('#sg_'+k).value.trim()));const wk=$('#wk').checked,r=s.ver(v,wk?s.wrong(v,K):K.pub,o.m,g),ch=[];
+if(msg!==cur.msg)ch.push('the received <b>message</b> was changed');if(s.G.some(k=>g[k]!==cur.sig[k]))ch.push('the <b>signature</b> was changed');if(wk)ch.push("a <b>different public key</b> was used");
+const why=r.ok?(ch.length?'Still valid only by chance: with tiny numbers (everything is reduced mod a small number) two different values can collide. Switch to “Demo” numbers to see it fail.':'Everything matches: the message is authentic (signed by Bob) and was not changed.'):(ch.length?'It fails because '+ch.join(' and ')+'. The two sides of the check no longer match.':'The check failed.');
+vo.innerHTML=steps([mrow(msg,o,s.Mn),...r.st])+`<div class="v ${r.ok?'ok':'no'}">${r.ok?'✔ VALID signature':'✘ INVALID signature'}</div><p>${why}</p>`}
+catch(e){vo.innerHTML=`<div class="v no">✘ INVALID signature</div><p class=err>${esc(e.message)}</p>`}}
+function atkUI(){const rb=PRE==='book';
+main.innerHTML=`<section><h2>Attack 1: existential forgery on schoolbook RSA (§10.2.3)</h2><p class=ur>Oscar pehle signature s chunta hai, phir message x = s^e mod n nikalta hai. Verification pass ho jati hai, lekin x ka matlab Oscar control nahi kar sakta.</p>
+<label>Oscar's chosen signature s</label><input type=text id=a1 value="${rb?5:123456789}"><button class=a id=b1>Run attack</button><div id=o1></div></section>
+<section><h2>Attack 2: existential forgery on Elgamal (§10.3.3)</h2><label>Oscar picks i and j (gcd(j, p−1) = 1)</label><div class=g><input type=text id=a2 value="${rb?'2':'1234567'}"><input type=text id=a3 value="${rb?'3':'7654321'}"></div><button class=a id=b2>Run attack</button><div id=o2></div></section>
+<section><h2>Attack 3: reusing the ephemeral key kE (§10.3.3)</h2><p class=ur>Bob do messages same kE se sign kar deta hai. Oscar dono signatures se kE aur phir private key d nikal leta hai. (kE Elgamal tab se aata hai.)</p>
+<div class=g><div><label>message x1</label><input type=text id=x1 value="${rb?26:1111111}"></div><div><label>message x2</label><input type=text id=x2 value="${rb?13:2222222}"></div></div><button class=a id=b3>Run attack</button><div id=o3></div></section>`;
+const run=(id,fn)=>$(id).onclick=()=>{const o=$('#o'+id.slice(2));try{o.innerHTML=fn()}catch(e){o.innerHTML=`<div class=err>${esc(e.message)}</div>`}};
+run('#b1',()=>{const v=vals('rsa'),K=S.rsa.keys(v),{n,e}=K.pub,s=B($('#a1').value),x=pw(s,e,n);
+ return steps([['Oscar 1','chooses any s',`s = ${f(s)}`],['Oscar 2','x ≡ s^e mod n',`${f(s)}^${f(e)} mod ${f(n)}`,f(x)],['Alice','x′ ≡ s^e mod n',`${f(s)}^${f(e)} mod ${f(n)} = ${f(x)}`,'x′ = x ✔'],])+`<div class="v no">Alice accepts a signature Bob never made (x is a random-looking number)</div><p>Defence: sign a hash or use padding (RSA-PSS). Then Alice requires x = h(message). Oscar would need a message whose hash is ${f(x)}, which is practically impossible.</p>`});
+run('#b2',()=>{const v=vals('eg'),K=S.eg.keys(v),{p,a}=v,Bt=K.pub.B,i=B($('#a2').value),j=B($('#a3').value),r=mod(pw(a,i,p)*pw(Bt,j,p),p),s=mod(-r*inv(j,p-1n),p-1n),x=mod(s*i,p-1n),t=mod(pw(Bt,r,p)*pw(r,s,p),p),l=pw(a,x,p);
+ return steps([['r','r ≡ α^i·β^j mod p',`${f(a)}^${f(i)}·${f(Bt)}^${f(j)} mod ${f(p)}`,f(r)],['s','s ≡ −r·j⁻¹ mod (p−1)',`−${f(r)}·${f(j)}⁻¹ mod ${f(p-1n)}`,f(s)],['x','x ≡ s·i mod (p−1)',`${f(s)}·${f(i)} mod ${f(p-1n)}`,f(x)],['Alice t','β^r·r^s mod p',f(t)],['Alice α^x','α^x mod p',f(l),t===l?'equal ✔':'different ✘']])+`<div class="v ${t===l?'no':'ok'}">${t===l?'Forged signature accepted (no hash used)':'Not accepted'}</div><p>Defence: sign s ≡ (h(x) − d·r)·kE⁻¹ so that Oscar cannot pick x freely.</p>`});
+run('#b3',()=>{const v=vals('eg'),K=S.eg.keys(v),{p,a,d,k}=v,n=p-1n,Bt=K.pub.B,m1=B($('#x1').value)%n,m2=B($('#x2').value)%n,g1=S.eg.sign(v,K,m1).sig,g2=S.eg.sign(v,K,m2).sig,r=g1.r;
+ const ks=solve(g1.s-g2.s,m1-m2,n).filter(x=>pw(a,x,p)===r),kk=ks[0];if(kk===undefined)throw Error('No candidate for kE found (try other messages)');
+ const ds=solve(r,m1-g1.s*kk,n).filter(x=>pw(a,x,p)===Bt),dd=ds[0];
+ return steps([['Bob signs','same kE for both',`(r, s1) = (${f(r)}, ${f(g1.s)}),  (r, s2) = (${f(g2.r)}, ${f(g2.s)})`,g1.r===g2.r?'same r, so same kE ✔':'r differs'],['kE','kE ≡ (x1 − x2)/(s1 − s2) mod (p−1)',`(${f(m1)} − ${f(m2)}) / (${f(g1.s)} − ${f(g2.s)}) mod ${f(n)}`,f(kk)],['d','d ≡ (x1 − s1·kE)/r mod (p−1)',`(${f(m1)} − ${f(g1.s)}·${f(kk)}) / ${f(r)} mod ${f(n)}`,dd===undefined?'?':f(dd)]])+`<div class="v no">Private key recovered: d = ${dd===undefined?'?':f(dd)} ${dd===d?'(equals Bob\'s real d)':''}</div><p>Oscar can now sign anything as Bob. Defence: a fresh random kE for every signature. The same holds for DSA (§10.4.3).</p>`});
+}
+$('#pre').onchange=e=>{PRE=e.target.value;loadPre();show(TAB)};$('#full').onchange=e=>{FULL=e.target.checked;show(TAB)};
+let TAB='rsa';document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{TAB=b.dataset.t;show(TAB)});
+loadPre();show('rsa');
+</script></body></html>
